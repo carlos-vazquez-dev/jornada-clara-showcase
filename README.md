@@ -15,6 +15,31 @@ process, and a few real files copied unchanged from the codebase.
 | History | 385 commits, 148 merged pull requests and 132 issues since October 2026 |
 | Status | Built for production. The deployment tooling is written and tested; the first production deployment is in preparation |
 
+## The product
+
+All data in these screens is fictitious: an invented company, invented people and seeded records, served locally.
+
+<table>
+<tr>
+<td width="33%"><img src="docs/screenshots/01-clock-in-confirm.png" alt="Confirming a clock-in on a phone"></td>
+<td width="33%"><img src="docs/screenshots/02-clocked-in.png" alt="The Registro screen after clocking in"></td>
+<td width="33%"><img src="docs/screenshots/03-history.png" alt="A worker's own history"></td>
+</tr>
+<tr>
+<td valign="top"><sub><b>Clocking in.</b> The screen shows the device's clock and says the stored time is set by the server when the passkey signs.</sub></td>
+<td valign="top"><sub><b>Registro.</b> The worker's state, the next actions and the week. Each record opens its receipt.</sub></td>
+<td valign="top"><sub><b>Historial.</b> A worker sees their own records and what the system flagged, read-only.</sub></td>
+</tr>
+</table>
+
+![The review queue on a laptop](docs/screenshots/04-review-queue.png)
+
+<sub><b>Por revisar.</b> The system flags late arrivals and absences and deducts nothing; a person confirms or justifies each one with a reason, and nobody resolves their own.</sub>
+
+![Roles and their permissions](docs/screenshots/05-access-roles.png)
+
+<sub><b>Accesos › Roles.</b> The company names its own roles and sets what each one sees and decides. The database enforces the result.</sub>
+
 ## What is worth looking at
 
 | Topic | What it shows | Read | Code |
@@ -75,8 +100,8 @@ protocol and the coding principles are in [process](process).
 
 ## What this repository is not
 
-It does not build or run: the files are excerpts. It contains no client data, no credentials and no screenshots of real
-people.
+It does not build or run: the files are excerpts. It contains no client data and no credentials, and its screenshots
+show fictitious people only.
 
 ## License
 
