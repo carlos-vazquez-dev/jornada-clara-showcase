@@ -1,0 +1,128 @@
+# The checks that run on every pull request and on every push to main (issue #118): the type check, the tests against PostgreSQL, and the
+# credential check over the commits of the change. On a pull request the browser check runs beside them (issues #208, #234). A green run is NOT a go to
+# merge: the reviewer's verification and the owner's go stay as the session protocol says. A red run shows; making it required is a
+# separate decision.
+#
+# No secret and no password: PostgreSQL is a service that lives and dies with the job and trusts the connection.
+name: checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the older run of that pull request. A run on main is never cancelled.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: easy_check
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # The tests apply the migrations themselves, and each file creates and drops its own database.
+      DATABASE_URL: postgres://postgres@localhost:5432/easy_check
+    steps:
+      # The actions are GitHub's own, pinned to a full commit SHA (the version is in the comment), never to a tag.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history (about 5 MB): the credential check and one test read commits.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      # The version used on the developers' computers, checked against the checksum the release publishes (gitleaks_8.30.1_checksums.txt).
+      # Not a third-party action, which would also ask for a licence key.
+      - name: Install gitleaks 8.30.1
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tar.gz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check --strict
+          sudo tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C /usr/local/bin gitleaks
+          gitleaks version
+
+      - run: npm run typecheck
+
+      # Fails if no test ran (vitest.config.ts: passWithNoTests is false; tests/no-tests-guard.test.ts), as SPEC §10's gate for F0 asks.
+      - run: npm test
+
+      - name: Credential check over the commits of this change
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # A push with no earlier commit (all zeros) is checked from the start.
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then range="$HEAD"; else range="$BASE..$HEAD"; fi
+          gitleaks git --redact --no-banner --log-opts="$range"
+
+  # The built app in a real Chrome, at a phone's width and at a laptop's (issue #208). On pull requests only. It does not wait for the checks
+  # above (issue #234): a pull request waits as long as the longest job, not the sum, and one that fails its tests also spends these minutes.
+  # One job for each width, each on its own runner: the two cannot share one (the same ports and the same Chrome debugging port). A width
+  # that fails does not cancel the other: the two layouts fail for different reasons.
+  browser:
+    if: github.event_name == 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        width: ["390", "1280"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # The seed takes "today" from the computer's date, which has to be the demo workplace's (tools/browser-check.mjs).
+      TZ: America/Mexico_City
+      RP_ID: localhost
+      ORIGIN: http://localhost:5173
+      DEMO_LOGIN: "true"
+      # The runner's own Chrome.
+      CHROME: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run build -w @easy-check/web
+
+      - name: Browser check, ${{ matrix.width }} px
+        run: .github/scripts/browser-check.sh ${{ matrix.width }}
